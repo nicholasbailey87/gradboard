@@ -108,28 +108,68 @@ class Cycle:
     def __init__(
         self,
         generating_function: Union[str, Callable],
-        training_examples,
-        epochs,
-        batch_size,
+        training_examples: Optional[int] = None,
+        epochs: Optional[Union[int, float]] = None,
+        batch_size: Optional[int] = None,
         t_0: Optional[int] = None,
         t_mult: float = 1.0,
         t_scale: float = 1.0,
         low=0.0,
         high=1.0,
         reflect=False,
+        drop_last: bool = False,
+        steps_per_epoch: Optional[int] = None,
     ):
+        if epochs is None or epochs <= 0:
+            raise ValueError(f"epochs must be > 0, got {epochs}")
+
+        if steps_per_epoch is not None:
+            if (
+                isinstance(steps_per_epoch, bool)
+                or steps_per_epoch < 1
+                or int(steps_per_epoch) != steps_per_epoch
+            ):
+                raise ValueError(
+                    f"steps_per_epoch must be an integer >= 1, got {steps_per_epoch}"
+                )
+            per_epoch = int(steps_per_epoch)
+        else:
+            if training_examples is None or batch_size is None:
+                raise ValueError(
+                    "training_examples and batch_size must be provided when "
+                    "steps_per_epoch is None"
+                )
+            if training_examples <= 0:
+                raise ValueError(
+                    f"training_examples must be > 0, got {training_examples}"
+                )
+            if batch_size <= 0:
+                raise ValueError(f"batch_size must be > 0, got {batch_size}")
+            per_epoch = (
+                training_examples // batch_size
+                if drop_last
+                else math.ceil(training_examples / batch_size)
+            )
+            if per_epoch < 1:
+                raise ValueError(
+                    f"steps per epoch must be >= 1 (got {per_epoch} for "
+                    f"training_examples={training_examples}, batch_size={batch_size}, "
+                    f"drop_last={drop_last})"
+                )
+
+        if t_0 is not None and t_0 <= 0:
+            raise ValueError(f"t_0 must be > 0 when provided, got {t_0}")
+
         self.training_examples = training_examples
         self.epochs = epochs
         self.batch_size = batch_size
-        self.total_steps = int(
-            epochs * (math.floor(training_examples / batch_size) + 1)
-        )
+        self.drop_last = drop_last
+        self.steps_per_epoch = per_epoch
+        self.total_steps = int(epochs * per_epoch)
+        if self.total_steps < 1:
+            raise ValueError(f"total_steps must be >= 1, got {self.total_steps}")
 
-        self.t_0 = (
-            t_0 * (training_examples / batch_size)
-            if t_0 is not None
-            else self.total_steps
-        )
+        self.t_0 = t_0 * per_epoch if t_0 is not None else self.total_steps
         self.t_mult = t_mult
         self.t_scale = t_scale
 
@@ -247,11 +287,9 @@ class CycleProduct(Cycle):
             normalise: if true, the square root of the product is returned (i.e.
                 the geometric mean of the two cycles that were multiplied together)
         """
-        main_training_examples = cycles[0].training_examples
-        main_batch_size = cycles[0].batch_size
+        main_steps_per_epoch = cycles[0].steps_per_epoch
 
-        assert all(c.training_examples == main_training_examples for c in cycles)
-        assert all(c.batch_size == main_batch_size for c in cycles)
+        assert all(c.steps_per_epoch == main_steps_per_epoch for c in cycles)
 
         self.cycles = cycles
         self.reflect = reflect
@@ -271,6 +309,8 @@ class CycleProduct(Cycle):
             epochs=self.cycles[0].epochs,
             batch_size=self.cycles[0].batch_size,
             reflect=reflect,
+            drop_last=self.cycles[0].drop_last,
+            steps_per_epoch=self.cycles[0].steps_per_epoch,
         )
 
 

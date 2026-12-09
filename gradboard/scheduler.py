@@ -47,7 +47,9 @@ class PASS:
 
         self.range_test = range_test
 
-        self.original_param_groups = copy.deepcopy(optimiser.param_groups)
+        self.original_param_groups = self._copy_param_group_metadata(
+            optimiser.param_groups
+        )
 
         self.cool_point_multiplier = cool_point_multiplier
 
@@ -90,9 +92,16 @@ class PASS:
         else:
             return False
 
+    @staticmethod
+    def _copy_param_group_metadata(param_groups):
+        return [
+            {k: copy.deepcopy(v) for k, v in group.items() if k != "params"}
+            for group in param_groups
+        ]
+
     @property
     def finished(self):
-        return self.step_count >= len(self.learning_rate_schedule) - 1
+        return self.step_count >= len(self.learning_rate_schedule)
 
     def clean_model_state_dict(self, state_dict):
         new_state_dict = {}
@@ -133,24 +142,28 @@ class PASS:
             "optimiser": self.optimiser.state_dict(),
             "scaler": self.scaler.state_dict() if self.scaler is not None else None,
             "range_test": self.range_test,
-            "range_test_results": self.range_test_results,
-            "original_param_groups": self.original_param_groups,
+            "range_test_results": copy.deepcopy(self.range_test_results),
+            "original_param_groups": self._copy_param_group_metadata(
+                self.original_param_groups
+            ),
             "cool_point_multiplier": self.cool_point_multiplier,
             "step_count": self.step_count,
         }
 
     def load_state_dict(self, state_dict):
-        self.load_states(state_dict)
         self.range_test = state_dict["range_test"]
-        self.range_test_results = state_dict["range_test_results"]
-        self.original_param_groups = state_dict["original_param_groups"]
+        self.range_test_results = copy.deepcopy(state_dict["range_test_results"])
+        self.original_param_groups = self._copy_param_group_metadata(
+            state_dict["original_param_groups"]
+        )
         self.cool_point_multiplier = state_dict["cool_point_multiplier"]
         self.step_count = state_dict["step_count"]
+        self.load_states(state_dict)
 
     @property
     def _schedule_multiplier(self):
         return self.learning_rate_schedule(
-            min(self.step_count, self.learning_rate_schedule.total_steps)
+            min(self.step_count, len(self.learning_rate_schedule) - 1)
         )
 
     def set_all_lr(self, lr):
@@ -204,7 +217,9 @@ class PASS:
             else:
                 continue
         self.set_all_lr(max_lr)
-        self.original_param_groups = copy.deepcopy(self.optimiser.param_groups)
+        self.original_param_groups = self._copy_param_group_metadata(
+            self.optimiser.param_groups
+        )
         print("High LR", max_lr)
 
     def update_learning_rates(self):
